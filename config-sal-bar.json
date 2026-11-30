@@ -5,11 +5,6 @@
     "mode": "scheduled",
     "pool": [
         {
-            "id": "item-ey2h7rbtup",
-            "type": "video",
-            "src": "https:\/\/screens.esbjergstreetfood.com\/media\/20261130-dce55b1e5403-storsalen-event-video-pa-esbjerg-street-food-30-11.mp4"
-        },
-        {
             "id": "item-hmt8yoyl3e",
             "type": "video",
             "src": "https:\/\/screens.esbjergstreetfood.com\/media\/20261130-06fa735062e2-storsalen-event-video-pa-esbjerg-street-food-30-11.mp4"
