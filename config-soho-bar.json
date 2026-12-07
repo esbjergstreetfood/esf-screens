@@ -1,13 +1,13 @@
 {
     "type": "video",
-    "src": "https:\/\/screens.esbjergstreetfood.com\/media\/20261203-d7f69fe5b7a4-20261203-1078339f03b4-1000031911-turned-ccw90.mp4",
+    "src": "https:\/\/screens.esbjergstreetfood.com\/media\/20261207-d5f88e1854eb-20261207-3c0a4b8f545c-when-soho-is-closed-07-12-turned-ccw90.mp4",
     "fit": "cover",
     "mode": "scheduled",
     "pool": [
         {
             "id": "item-uofwaxweem",
             "type": "video",
-            "src": "https:\/\/screens.esbjergstreetfood.com\/media\/20261105-86e78e7eb796-kopi-af-when-soho-is-closed-2.mp4"
+            "src": "https:\/\/screens.esbjergstreetfood.com\/media\/20261207-d5f88e1854eb-20261207-3c0a4b8f545c-when-soho-is-closed-07-12-turned-ccw90.mp4"
         },
         {
             "id": "item-yu70ha0i4a",
