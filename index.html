@@ -113,22 +113,14 @@
     // writes the config file. Nothing about this HTML file needs to change,
     // and nothing about it is specific to any one screen.
 
-    var KIOSK_BUILD = 'v6.22.0';
+    var KIOSK_BUILD = 'v6.22.1';
     var CHECK_INTERVAL_MS = 30000;
     var current = null;  // last-APPLIED resolved config, so we don't restart media needlessly
     var lastRaw = null;  // last config file we successfully fetched, for re-evaluation
 
-    // ---- Where this page reports its health (v6.3.0) --------------------
-    // WordPress lives on a different host from the kiosk, so this is the one
-    // place in the page that knows about the other half of the system.
-    // Change it here if the site ever moves. Set it to '' to turn reporting
-    // off entirely — the page displays exactly the same either way.
-    var HEARTBEAT_URL = 'https://intranet.esbjergstreetfood.com/wp-json/esf-screens/v1/heartbeat';
-    // v6.19.0 — the same check-in also goes to the screens receiver on
-    // Simply, which the office server reads (server move, phase 2). Two
-    // independent sends: WordPress keeps doing everything it does today, and
-    // a receiver that is down or slow can never stop the WordPress check-in,
-    // nor the other way round. Set it to '' to stop only this second send.
+    // ---- Health reporting: receiver only -------------------------------
+    // The office-server panel reads the receiver. WordPress is retired separately.
+    var HEARTBEAT_URL = '';
     var RECEIVER_URL = 'https://screens.esbjergstreetfood.com/heartbeat';
     var HEARTBEAT_INTERVAL_MS = 60000;   // deliberately slower than the config poll
     var FIRST_HEARTBEAT_MS = 5000;       // report in promptly after a reload
@@ -313,11 +305,6 @@
     }
 
     var SCREEN = getScreenSlug();
-    // Pilot: keep legacy reporting on every other TV until this TV is verified.
-    if (SCREEN === 'kongensgade-1') {
-      HEARTBEAT_URL = '';
-      KIOSK_BUILD = 'v6.22.0-intranet-retirement-pilot';
-    }
     var CONFIG_URL = SCREEN ? 'config-' + SCREEN + '.json' : null;
 
     // =====================================================================
