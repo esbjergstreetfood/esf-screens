@@ -313,6 +313,11 @@
     }
 
     var SCREEN = getScreenSlug();
+    // Pilot: keep legacy reporting on every other TV until this TV is verified.
+    if (SCREEN === 'kongensgade-1') {
+      HEARTBEAT_URL = '';
+      KIOSK_BUILD = 'v6.22.0-intranet-retirement-pilot';
+    }
     var CONFIG_URL = SCREEN ? 'config-' + SCREEN + '.json' : null;
 
     // =====================================================================
