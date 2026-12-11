@@ -1,13 +1,13 @@
 {
     "type": "video",
-    "src": "https:\/\/screens.esbjergstreetfood.com\/media\/20261210-ea49fa02f57e-storsalen-event-video-pa-esbjerg-street-food-10-12.mp4",
+    "src": "https:\/\/screens.esbjergstreetfood.com\/media\/20261211-8569dfbe0efe-storsalen-event-video-pa-esbjerg-street-food-11-12.mp4",
     "fit": "cover",
     "mode": "scheduled",
     "pool": [
         {
             "id": "item-hmt8yoyl3e",
             "type": "video",
-            "src": "https:\/\/screens.esbjergstreetfood.com\/media\/20261210-ea49fa02f57e-storsalen-event-video-pa-esbjerg-street-food-10-12.mp4"
+            "src": "https:\/\/screens.esbjergstreetfood.com\/media\/20261211-8569dfbe0efe-storsalen-event-video-pa-esbjerg-street-food-11-12.mp4"
         }
     ],
     "rules": [
