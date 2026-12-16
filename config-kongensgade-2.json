@@ -20,12 +20,6 @@
             "src": "https:\/\/screens.esbjergstreetfood.com\/media\/20261117-86ec531a5e0c-screen-2-no-gc-events-1.jpg"
         },
         {
-            "id": "item-wbt7vagpgs",
-            "type": "html",
-            "src": "https:\/\/screens.esbjergstreetfood.com\/media\/20261216-b90d5baa6130-menucard-v2.html",
-            "fallback": "item-g69gb6nqld"
-        },
-        {
             "id": "item-gbsecb0mj0",
             "type": "html",
             "src": "https:\/\/screens.esbjergstreetfood.com\/media\/20261216-b3e9075e91f3-menucard-v3.html",
