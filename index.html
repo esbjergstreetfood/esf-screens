@@ -3,6 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- v6.23.0 — start the connection to the media host while the config is
+     still loading, so a first-ever load does not pay for it afterwards.
+     A hint only: a browser that ignores it behaves exactly as before. -->
+<link rel="preconnect" href="https://screens.esbjergstreetfood.com">
 <title>ESF Screens</title>
 <style>
   html, body {
@@ -18,7 +22,8 @@
     height: 100%;
   }
   #media-container video,
-  #media-container img {
+  #media-container img,
+  #media-container iframe {
     width: 100%;
     height: 100%;
     /* Default only. The config's optional "fit" field overrides this per
@@ -28,6 +33,9 @@
     object-fit: cover;
     display: block;
   }
+  /* v6.24.0 — an HTML slide. object-fit means nothing to an iframe: the slide
+     is authored at the panel's own 1920x1080 and fills the viewport. */
+  #media-container iframe { border: 0; background: #000; }
   /* Only ever seen by a person opening this page wrong in a browser, or by
      a screen that has been registered but never given media —
      a TV pointed at a correct, saved screen never renders these.
@@ -113,14 +121,41 @@
     // writes the config file. Nothing about this HTML file needs to change,
     // and nothing about it is specific to any one screen.
 
-    var KIOSK_BUILD = 'v6.22.1';
+    var KIOSK_BUILD = 'v6.24.0';
     var CHECK_INTERVAL_MS = 30000;
+
+    // ---- Instant start (v6.23.0) ----------------------------------------
+    // Before this build the page remembered nothing: every load showed black
+    // until the config fetch returned, and a fetch that failed (a TV whose
+    // wifi is not up yet just after it is switched on) left it black until
+    // the next poll, 30 seconds later. Now:
+    //   1. the last config fetched is kept in localStorage (esf_config_<slug>)
+    //      and drawn the moment the page loads, before any network;
+    //   2. until the first fetch of this page succeeds, a failed one is
+    //      retried after 2, 4, 8 and 16 s instead of waiting for the poll.
+    // The fetched config always wins: it is applied the moment it arrives,
+    // through the same sameConfig() check, so an unchanged screen is not
+    // restarted and a changed one swaps as it always has.
+    var FIRST_RETRY_MS = [2000, 4000, 8000, 16000];
+    var firstRetryIndex = 0;
+    var firstRetryTimer = null;
+    var fetchedOnce = false;     // has a fetch of THIS page succeeded yet?
+    var configSource = '(none yet)';   // debug overlay: cache or network
+    var firstPictureMs = null;   // debug overlay: load -> first frame / image
     var current = null;  // last-APPLIED resolved config, so we don't restart media needlessly
     var lastRaw = null;  // last config file we successfully fetched, for re-evaluation
 
-    // ---- Health reporting: receiver only -------------------------------
-    // The office-server panel reads the receiver. WordPress is retired separately.
-    var HEARTBEAT_URL = '';
+    // ---- Where this page reports its health (v6.3.0) --------------------
+    // WordPress lives on a different host from the kiosk, so this is the one
+    // place in the page that knows about the other half of the system.
+    // Change it here if the site ever moves. Set it to '' to turn reporting
+    // off entirely — the page displays exactly the same either way.
+    var HEARTBEAT_URL = 'https://intranet.esbjergstreetfood.com/wp-json/esf-screens/v1/heartbeat';
+    // v6.19.0 — the same check-in also goes to the screens receiver on
+    // Simply, which the office server reads (server move, phase 2). Two
+    // independent sends: WordPress keeps doing everything it does today, and
+    // a receiver that is down or slow can never stop the WordPress check-in,
+    // nor the other way round. Set it to '' to stop only this second send.
     var RECEIVER_URL = 'https://screens.esbjergstreetfood.com/heartbeat';
     var HEARTBEAT_INTERVAL_MS = 60000;   // deliberately slower than the config poll
     var FIRST_HEARTBEAT_MS = 5000;       // report in promptly after a reload
@@ -414,6 +449,30 @@
       return 0;
     }
 
+    // v6.24.0 — an HTML slide that cannot load must not leave a black screen,
+    // so it carries something to show instead. In order of preference:
+    //   1. the pool item its own "fallback" field names (an image or video),
+    //   2. the config's own default media, if that is not HTML itself.
+    // Only HTML items get one; an image or a video is returned untouched, so
+    // every config that has no HTML in it resolves exactly as before.
+    function withFallback(item, pool, base) {
+      if (!item || item.type !== 'html') return item;
+      var fb = null;
+      if (typeof item.fallback === 'string') {
+        for (var i = 0; i < pool.length; i++) {
+          var c = pool[i];
+          if (c && c.id === item.fallback && c.src && (c.type === 'image' || c.type === 'video')) {
+            fb = { type: c.type, src: c.src };
+            break;
+          }
+        }
+      }
+      if (!fb && base && (base.type === 'image' || base.type === 'video')) {
+        fb = { type: base.type, src: base.src };
+      }
+      return { id: item.id, type: item.type, src: item.src, fallback: fb };
+    }
+
     // Turn a raw config into what should be on screen right now.
     // Always returns an object with type/src/fit, or null if even the
     // fallback is unusable (in which case the caller leaves the screen
@@ -446,9 +505,10 @@
           // rather than allowed to resolve to nothing. Phase 4 should stop
           // this being possible; this page must not depend on that.
           if (!item || !item.type || !item.src) continue;
+          item = withFallback(item, pool, base);
 
           bestTier = tier;
-          best = { type: item.type, src: item.src, fit: config.fit };
+          best = { type: item.type, src: item.src, fit: config.fit, fallback: item.fallback || null };
         }
 
         return best || base;
@@ -533,6 +593,12 @@
         lines.push('<b>raw waits</b>    ' + waitCount + '  (loop restarts count here - not a fault)');
       }
 
+      if (current && current.type === 'html') {
+        lines.push('<b>slide</b>        ' + (htmlShowingFallback ? 'FAILED - showing the fallback, retrying every ' + (HTML_RETRY_MS / 60000) + ' min' : 'html, sealed frame'));
+        lines.push('<b>slide frames</b> ' + meter.frames + ' since last beat, ' + meter.slow + ' slow, ' + meter.hitches + ' over 100 ms');
+      }
+      lines.push('<b>config from</b>  ' + configSource);
+      lines.push('<b>first picture</b> ' + (firstPictureMs === null ? '(not yet)' : (Math.round(firstPictureMs / 100) / 10) + ' s after load'));
       lines.push('<b>uptime</b>       ' + Math.round((Date.now() - LOADED_AT) / 60000) + ' min');
       lines.push('<b>errors</b>       ' + errorCount);
       lines.push('<b>heartbeat</b>    ' + (HEARTBEAT_URL ? lastBeat : '(disabled)'));
@@ -585,7 +651,11 @@
       });
       video.addEventListener('error', function () {
         errorCount++;
-        setTimeout(function () { location.reload(); }, 10000);
+        // v6.23.0 — only if this video is still the one on screen. A cached
+        // config can name a file that has since been replaced; the fetched
+        // config swaps it out within seconds, and reloading 10 s later would
+        // throw the right video away for nothing.
+        setTimeout(function () { if (video.parentNode) location.reload(); }, 10000);
       });
 
       // v6.14.1 — buffer starvation, TIMED. 'waiting' fires both when
@@ -596,7 +666,7 @@
         waitCount++;
         if (stallPending === null) { stallPending = nowMs(); stallCounted = false; }
       });
-      video.addEventListener('playing', function () { endStall(); });
+      video.addEventListener('playing', function () { endStall(); notePicture(); });
       // A seek away ends the wait too, and a loop restart is a seek — so
       // without this a benign restart could leave a wait open until the
       // next beat and be banked as a freeze.
@@ -631,6 +701,7 @@
       img.src = src;
       img.alt = '';
       img.addEventListener('error', function () { errorCount++; });
+      img.addEventListener('load', function () { notePicture(); });
       if (DEBUG) {
         img.addEventListener('load', function () {
           noteMediaSize(img.naturalWidth, img.naturalHeight, 'image');
@@ -638,6 +709,190 @@
       }
       applyFit(img);
       container.appendChild(img);
+    }
+
+    // ---- HTML slides (v6.24.0) -------------------------------------------
+    // An HTML slide is loaded into a sealed iframe: sandbox="" gives it no
+    // scripts, no forms, no popups and an opaque origin, so it cannot read this
+    // page, its storage or the heartbeat code, whatever the file contains.
+    // (Consequence: a slide is static HTML and CSS only, with its fonts and
+    // pictures inside the file. Animation is CSS.)
+    //
+    // If it fails to load, or has not loaded in HTML_LOAD_TIMEOUT_MS, the
+    // slide's fallback is shown and the slide is tried again every
+    // HTML_RETRY_MS. `current` is NOT changed by a failure, so the 30 s poll
+    // does not redraw anything: the screen sits on the fallback until the retry.
+    var HTML_LOAD_TIMEOUT_MS = 20000;
+    var HTML_RETRY_MS = 5 * 60 * 1000;
+    var htmlWatch = null;
+    var htmlRetry = null;
+    var htmlShowingFallback = false;
+
+    function clearHtmlTimers() {
+      if (htmlWatch !== null) { clearTimeout(htmlWatch); htmlWatch = null; }
+      if (htmlRetry !== null) { clearTimeout(htmlRetry); htmlRetry = null; }
+    }
+
+    function renderHtml(item) {
+      clearHtmlTimers();
+      htmlShowingFallback = false;
+      var container = document.getElementById('media-container');
+      container.innerHTML = '';
+      var frame = document.createElement('iframe');
+      frame.setAttribute('sandbox', '');          // nothing allowed. Never add allow-same-origin.
+      frame.setAttribute('scrolling', 'no');
+      frame.setAttribute('tabindex', '-1');
+      frame.setAttribute('title', 'slide');
+      var settled = false;
+
+      function fail() {
+        if (settled) return;
+        settled = true;
+        errorCount++;
+        if (htmlWatch !== null) { clearTimeout(htmlWatch); htmlWatch = null; }
+        // Only if this slide is still the one that should be showing.
+        if (!current || current.src !== item.src) return;
+        showHtmlFallback(item);
+        htmlRetry = setTimeout(function () {
+          htmlRetry = null;
+          if (current && current.src === item.src) renderHtml(item);
+        }, HTML_RETRY_MS);
+      }
+
+      frame.addEventListener('load', function () {
+        if (settled) return;
+        settled = true;
+        if (htmlWatch !== null) { clearTimeout(htmlWatch); htmlWatch = null; }
+        notePicture();
+        updateDebug();
+      });
+      frame.addEventListener('error', fail);
+      htmlWatch = setTimeout(fail, HTML_LOAD_TIMEOUT_MS);
+
+      // A missing file still "loads" (as the browser's own error page), and
+      // from here the frame cannot be read to tell. Where the host allows a
+      // cross-origin read, ask; where it does not, this changes nothing.
+      if (typeof window.fetch === 'function') {
+        try {
+          fetch(item.src, { cache: 'no-store' }).then(function (r) {
+            if (r && r.ok === false) fail();
+          }, function () {});
+        } catch (e) {}
+      }
+
+      frame.src = item.src;
+      container.appendChild(frame);
+      htmlMeterReset();
+    }
+
+    function showHtmlFallback(item) {
+      htmlShowingFallback = true;
+      var fb = item && item.fallback;
+      if (!fb) return;     // nothing to show instead: leave the frame as it is
+      if (fb.type === 'video') renderVideo(fb.src);
+      else renderImage(fb.src);
+    }
+
+    // Frame timing while a slide is showing: the reading that says how an
+    // animated slide does on THIS TV, reported in the heartbeat. Windowed
+    // like the video quality figures, and every field is omitted, never
+    // zero, when it could not be measured.
+    var meter = { on: false, last: 0, first: 0, frames: 0, slow: 0, hitches: 0, worst: 0 };
+    function htmlMeterReset() {
+      meter.last = 0; meter.first = 0; meter.frames = 0; meter.slow = 0; meter.hitches = 0; meter.worst = 0;
+      if (meter.on || typeof window.requestAnimationFrame !== 'function') return;
+      meter.on = true;
+      window.requestAnimationFrame(meterTick);
+    }
+    function meterTick(t) {
+      if (!(current && current.type === 'html')) { meter.on = false; return; }   // stops itself
+      if (!document.hidden) {
+        if (meter.last) {
+          var d = t - meter.last;
+          if (d > 0 && d < 5000) {     // a longer gap is the TV asleep, not a slow frame
+            if (d > meter.worst) meter.worst = d;
+            if (d > 34) meter.slow++;
+            if (d > 100) meter.hitches++;
+          }
+        }
+        if (!meter.first) meter.first = t;
+        meter.last = t;
+        meter.frames++;
+      } else {
+        meter.last = 0;
+      }
+      window.requestAnimationFrame(meterTick);
+    }
+    // Reads and clears the window. {} when nothing was measured.
+    function htmlReport() {
+      var out = {};
+      if (htmlShowingFallback) out.html_fallback = true;
+      if (meter.frames > 1 && meter.last > meter.first) {
+        out.html_fps = Math.round(meter.frames * 10000 / (meter.last - meter.first)) / 10;
+        out.html_slow_frames = meter.slow;
+        out.html_hitches = meter.hitches;
+        out.html_worst_ms = Math.round(meter.worst);
+      }
+      try {
+        var m = window.performance && window.performance.memory;
+        if (m && m.usedJSHeapSize) out.js_heap_mb = Math.round(m.usedJSHeapSize / 104857.6) / 10;
+      } catch (e) {}
+      meter.first = 0; meter.last = 0; meter.frames = 0; meter.slow = 0; meter.hitches = 0; meter.worst = 0;
+      return out;
+    }
+
+    // v6.23.0 — how long the first picture took, for the debug overlay:
+    // the reading that says whether the start is quick on a real TV.
+    function notePicture() {
+      if (firstPictureMs !== null) return;
+      firstPictureMs = Date.now() - LOADED_AT;
+      try { updateDebug(); } catch (e) {}
+    }
+
+    function configKey() { return 'esf_config_' + SCREEN; }
+
+    // Only a config that could be drawn is kept: its own type and src are
+    // the fallback every resolution ends in, so without them it is useless.
+    function cacheable(config) {
+      return !!config && typeof config === 'object' && !!config.type && !!config.src;
+    }
+
+    // Written only when it changed: the poll runs every 30 s all day, and a
+    // TV's storage is flash.
+    function saveConfig(config) {
+      if (!cacheable(config)) return;
+      var text;
+      try { text = JSON.stringify(config); } catch (e) { return; }
+      if (storageGet(configKey()) === text) return;
+      storageSet(configKey(), text);
+    }
+
+    function loadConfig() {
+      var text = storageGet(configKey());
+      if (!text) return null;
+      try {
+        var config = JSON.parse(text);
+        return cacheable(config) ? config : null;
+      } catch (e) { return null; }
+    }
+
+    // At load: draw what this screen showed last, before any network. A
+    // remote reload command in it cannot fire here: handleReloadCommand()
+    // never reloads in the first RELOAD_CMD_MIN_UPTIME_MS.
+    function showCachedConfig() {
+      var cached = loadConfig();
+      if (!cached) return;
+      configSource = 'cache (fetch pending)';
+      try { applyConfig(cached); } catch (e) {}
+    }
+
+    function scheduleFirstRetry() {
+      if (fetchedOnce || firstRetryTimer !== null) return;
+      if (firstRetryIndex >= FIRST_RETRY_MS.length) return;   // the 30 s poll carries on
+      firstRetryTimer = setTimeout(function () {
+        firstRetryTimer = null;
+        checkConfig();
+      }, FIRST_RETRY_MS[firstRetryIndex++]);
     }
 
     function applyConfig(config) {
@@ -666,9 +921,13 @@
       notFoundStreak = 0;
       document.getElementById('waiting-message').style.display = 'none';
       if (resolved.type === 'video') {
+        clearHtmlTimers();
         renderVideo(resolved.src);
       } else if (resolved.type === 'image') {
+        clearHtmlTimers();
         renderImage(resolved.src);
+      } else if (resolved.type === 'html') {
+        renderHtml(resolved);
       } else {
         console.log('Unknown media type:', resolved.type);
       }
@@ -700,7 +959,12 @@
           notFoundStreak = 0;
           return res.json();
         })
-        .then(applyConfig)
+        .then(function (config) {
+          fetchedOnce = true;
+          configSource = 'network';
+          saveConfig(config);
+          applyConfig(config);
+        })
         .catch(function (err) {
           // Network hiccup or bad JSON: keep showing whatever's already on
           // screen rather than blanking it.
@@ -713,6 +977,10 @@
           if (lastRaw) {
             try { applyConfig(lastRaw); } catch (e) {}
           }
+
+          // v6.23.0 — not yet fetched since load: try again soon rather
+          // than in 30 s.
+          scheduleFirstRetry();
         });
     }
 
@@ -878,6 +1146,16 @@
           var q = qualityReport(document.querySelector('#media-container video'));
           for (var k in q) {
             if (Object.prototype.hasOwnProperty.call(q, k)) payload[k] = q[k];
+          }
+        } catch (e) {}
+      }
+
+      // v6.24.0 — an HTML slide's frame timing, merged in the same guarded way.
+      if (current && current.type === 'html') {
+        try {
+          var hq = htmlReport();
+          for (var hk in hq) {
+            if (Object.prototype.hasOwnProperty.call(hq, hk)) payload[hk] = hq[hk];
           }
         } catch (e) {}
       }
@@ -1049,6 +1327,7 @@
         if (w > 0 && h > 0 && current) {
           if (current.type === 'video') renderVideo(current.src);
           else if (current.type === 'image') renderImage(current.src);
+          else if (current.type === 'html') renderHtml(current);
         }
         return;
       }
@@ -1136,6 +1415,7 @@
       // can't exist. A TV is never in this state — only a person testing.
       document.getElementById('setup-message').style.display = 'block';
     } else {
+      showCachedConfig();   // v6.23.0 — the last picture at once, then the network
       checkConfig();
       setInterval(checkConfig, CHECK_INTERVAL_MS);
 
