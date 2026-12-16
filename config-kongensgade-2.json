@@ -28,7 +28,8 @@
         {
             "id": "item-gbsecb0mj0",
             "type": "html",
-            "src": "https:\/\/screens.esbjergstreetfood.com\/media\/20261216-b3e9075e91f3-menucard-v3.html"
+            "src": "https:\/\/screens.esbjergstreetfood.com\/media\/20261216-b3e9075e91f3-menucard-v3.html",
+            "fallback": "item-g69gb6nqld"
         }
     ],
     "rules": [
