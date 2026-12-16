@@ -1,6 +1,6 @@
 {
-    "type": "image",
-    "src": "https:\/\/screens.esbjergstreetfood.com\/media\/20261117-86ec531a5e0c-screen-2-no-gc-events-1.jpg",
+    "type": "html",
+    "src": "https:\/\/screens.esbjergstreetfood.com\/media\/20261216-b90d5baa6130-menucard-v2.html",
     "fit": "cover",
     "mode": "scheduled",
     "pool": [
@@ -39,7 +39,7 @@
             "end": "04:00"
         },
         {
-            "item": "item-g69gb6nqld",
+            "item": "item-wbt7vagpgs",
             "days": [
                 0,
                 1,
